@@ -28,13 +28,16 @@ newCellDataSet <- function( cellData,
 {
   #cellData <- as.matrix( cellData )
   
+  if(!('gene_short_name' %in% colnames(featureData))) {
+    warning("Warning: featureData must contain a column verbatim named 'gene_short_name' for certain functions")
+  }
+  
   if (class(cellData) != "matrix" && isSparseMatrix(cellData) == FALSE){
     stop("Error: argument cellData must be a matrix (either sparse from the Matrix package or dense)")
   }
   
   if(!('gene_short_name' %in% colnames(featureData))) {
-   warning("None of your featureData columns are named 'gene_short_name', some functions will not be able
-           to take this function as input as a result") 
+   warning("Warning: featureData must contain a column verbatim named 'gene_short_name' for certain functions") 
   }
   
   sizeFactors <- rep( NA_real_, ncol(cellData) )
@@ -43,7 +46,11 @@ newCellDataSet <- function( cellData,
   if( is.null( phenoData ) )
     phenoData <- annotatedDataFrameFrom( cellData, byrow=FALSE )
   if( is.null( featureData ) ) 
-    featureData <- annotatedDataFrameFrom( cellData, byrow=TRUE )
+    featureData <- annotatedDataFrameFrom(cellData, byrow=TRUE)
+  
+  if(!('gene_short_name' %in% colnames(featureData))) {
+    warning("Warning: featureData must contain a column verbatim named 'gene_short_name' for certain functions")
+  }
   
   phenoData$`Size_Factor` <- sizeFactors
   
@@ -98,7 +105,7 @@ splitCols <- function (x, ncl) {
   lapply(splitIndices(ncol(x), ncl), function(i) x[, i, drop = FALSE])
 }
 
-#' @importFrom BiocGenerics clusterApply
+#' @importFrom parallel clusterApply
 sparseParRApply <- function (cl, x, FUN, convert_to_dense, ...) 
 {
   par_res <- do.call(c, clusterApply(cl = cl, x = splitRows(x, length(cl)), 
@@ -107,7 +114,7 @@ sparseParRApply <- function (cl, x, FUN, convert_to_dense, ...)
   par_res
 }
 
-#' @importFrom BiocGenerics clusterApply
+#' @importFrom parallel clusterApply
 sparseParCApply <- function (cl = NULL, x, FUN, convert_to_dense, ...) 
 {
   par_res <- do.call(c, clusterApply(cl = cl, x = splitCols(x, length(cl)), 
@@ -132,7 +139,7 @@ sparseParCApply <- function (cl = NULL, x, FUN, convert_to_dense, ...)
 #' 
 #' @return The result of with(pData(X) apply(exprs(X)), MARGIN, FUN, ...))
 #' @importFrom parallel makeCluster stopCluster
-#' @importFrom BiocGenerics clusterCall parRapply parCapply
+#' @importFrom parallel clusterCall parRapply parCapply
 #' @importFrom Biobase pData exprs multiassign
 #' @export
 mcesApply <- function(X, MARGIN, FUN, required_packages, cores=1, convert_to_dense=TRUE, ...) {
@@ -199,90 +206,6 @@ smartEsApply <- function(X, MARGIN, FUN, convert_to_dense, ...) {
 }
 
 
-####
-#' Filter genes with extremely high or low negentropy
-#'
-#' @param cds a CellDataSet object upon which to perform this operation
-#' @param lower_negentropy_bound the centile below which to exclude to genes 
-#' @param upper_negentropy_bound the centile above which to exclude to genes
-#' @param expression_lower_thresh the expression level below which to exclude genes used to determine negentropy
-#' @param expression_upper_thresh the expression level above which to exclude genes used to determine negentropy
-#' @return a vector of gene names
-#' @importFrom stats quantile
-#' @export
-#' @examples
-#' \dontrun{
-#' reasonableNegentropy <- selectNegentropyGenes(HSMM, "07%", "95%", 1, 100)
-#' }
-selectNegentropyGenes <- function(cds, lower_negentropy_bound="0%",
-                                  upper_negentropy_bound="99%", 
-                                  expression_lower_thresh=0.1,
-                                  expression_upper_thresh=Inf){
-  .Deprecated("dispersionTable")
-  log_expression <- NULL
-  
-  FM <- exprs(cds)
-  if (cds@expressionFamily@vfamily %in% c("negbinomial", "negbinomial.size"))
-  {
-    expression_lower_thresh <- expression_lower_thresh / colSums(FM)
-    expression_upper_thresh <- expression_upper_thresh / colSums(FM)
-    FM <- Matrix::t(Matrix::t(FM)/colSums(FM))
-  }
-  
-  negentropy_exp <- apply(FM,1,function(x) { 
-    
-    expression <- x[x > expression_lower_thresh]
-    expression <- log2(x); 
-    expression <- expression[is.finite(expression)]
-    
-    if (length(expression)){
-      expression <- scale(expression)
-      mean(-exp(-(expression^2)/2))^2
-    }else{
-      0
-    }
-  }
-  
-  )
-  
-  
-  means <- apply(FM,1,function(x) { 
-    expression <- x[x > expression_lower_thresh]
-    expression <- log2(x); 
-    expression[is.finite(expression) == FALSE] <- NA; 
-    
-    if (length(expression)){
-      mean(expression, na.rm=T)
-    }else{
-      NA
-    }
-  }
-  )
-  ordering_df <- data.frame(log_expression = means, negentropy = negentropy_exp)
-  
-  negentropy <- NULL
-  log_express <- NULL
-  negentropy_residual <- NULL
-  
-  ordering_df <- subset(ordering_df, 
-                        is.na(log_expression) == FALSE &
-                          is.nan(log_expression) == FALSE &
-                          is.na(negentropy) == FALSE &
-                          is.nan(negentropy) == FALSE)
-  negentropy_fit <- vglm(negentropy~sm.ns(log_expression, df=4),data=ordering_df, family=VGAM::gaussianff())
-  ordering_df$negentropy_response <- predict(negentropy_fit, newdata=ordering_df, type="response")
-  ordering_df$negentropy_residual <- ordering_df$negentropy - ordering_df$negentropy_response
-  lower_negentropy_thresh <- quantile(ordering_df$negentropy_residual, probs=seq(0,1,0.01), na.rm=T)[lower_negentropy_bound]
-  upper_negentropy_thresh <- quantile(ordering_df$negentropy_residual, probs=seq(0,1,0.01), na.rm=T)[upper_negentropy_bound]
-  
-  ordering_genes <- row.names(subset(ordering_df, 
-                                     negentropy_residual >= lower_negentropy_thresh & 
-                                       negentropy_residual <= upper_negentropy_thresh))
-  ordering_genes
-}
-
-
-
 #' Retrieve a table of values specifying the mean-variance relationship
 #' 
 #' Calling estimateDispersions computes a smooth function describing how variance
@@ -297,9 +220,14 @@ selectNegentropyGenes <- function(cds, lower_negentropy_bound="0%",
 #' @export
 dispersionTable <- function(cds){
   
-  if (is.null(cds@dispFitInfo[["blind"]]))
-    stop("Error: no dispersion model found. Please call estimateDispersions() before calling this function.")
+  if (is.null(cds@dispFitInfo[["blind"]])){
+    warning("Warning: estimateDispersions only works, and is only needed, when you're using a CellDataSet with a negbinomial or negbinomial.size expression family")
+    stop("Error: no dispersion model found. Please call estimateDispersions() before calling this function")
+  }
   
+  #if(!(('negbinomial()' == cds@expressionFamily) || ('negbinomial.size()' == cds@expressionFamily))){
+    
+  #}
   disp_df<-data.frame(gene_id=cds@dispFitInfo[["blind"]]$disp_table$gene_id,
                       mean_expression=cds@dispFitInfo[["blind"]]$disp_table$mu, 
                       dispersion_fit=cds@dispFitInfo[["blind"]]$disp_func(cds@dispFitInfo[["blind"]]$disp_table$mu),
@@ -308,7 +236,9 @@ dispersionTable <- function(cds){
 }
 
 #####
-#' Sets the global expression detection threshold to be used with this CellDataSet.
+#' Detects genes above minimum threshold.
+#'
+#' @description Sets the global expression detection threshold to be used with this CellDataSet.
 #' Counts how many cells each feature in a CellDataSet object that are detectably expressed 
 #' above a minimum threshold. Also counts the number of genes above this threshold are 
 #' detectable in each cell.
@@ -517,6 +447,10 @@ estimateSizeFactorsForMatrix <- function(counts, locfunc = median, round_exprs=T
 # Some convenience functions for loading the HSMM data
 
 #' Return the names of classic muscle genes
+#' 
+#' @description Returns a list of classic muscle genes. Used to
+#' add conveinence for loading HSMM data.
+#' 
 #' @export
 get_classic_muscle_markers <- function(){
   c("MEF2C", "MEF2D", "MYF5", "ANPEP", "PDGFRA",
@@ -525,6 +459,10 @@ get_classic_muscle_markers <- function(){
 }
 
 #' Build a CellDataSet from the HSMMSingleCell package
+#' 
+#' @description Creates a cellDataSet using the data from the
+#' HSMMSingleCell package.
+#' 
 #' @import HSMMSingleCell
 #' @importFrom utils data
 #' @export
@@ -539,10 +477,13 @@ load_HSMM <- function(){
   pd <- new("AnnotatedDataFrame", data = HSMM_sample_sheet)
   fd <- new("AnnotatedDataFrame", data = HSMM_gene_annotation)
   HSMM <- newCellDataSet(as.matrix(HSMM_expr_matrix), phenoData = pd, featureData = fd)
+  HSMM <- estimateSizeFactors(HSMM)
+  HSMM <- estimateSizeFactors(HSMM)
+  
   HSMM
 }
 
-#' Return a CellDataSet of classic muscle genes
+#' Return a CellDataSet of classic muscle genes.
 #' @importFrom Biobase fData
 #' @return A CellDataSet object
 #' @export
@@ -553,7 +494,7 @@ load_HSMM_markers <- function(){
   HSMM[row.names(subset(fData(HSMM), gene_short_name %in% marker_names)),]
 }
 
-#' Build a CellDataSet from the data stored in inst/extdata directory
+#' Build a CellDataSet from the data stored in inst/extdata directory.
 #' @importFrom Biobase pData pData<- exprs fData
 #' @export
 load_lung <- function(){
@@ -590,7 +531,7 @@ load_lung <- function(){
   lung <- setOrderingFilter(lung, ordering_genes)
   
   # DDRTree based ordering:
-  lung <- reduceDimension(lung, norm_method="log", pseudo_expr = 1) #
+  lung <- reduceDimension(lung, norm_method="log", method = 'DDRTree', pseudo_expr = 1) #
   lung <- orderCells(lung)
   E14_state = as.numeric(pData(lung)['SRR1033936_0', 'State'])
   if(E14_state != 1)

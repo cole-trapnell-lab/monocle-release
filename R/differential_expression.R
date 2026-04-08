@@ -42,10 +42,10 @@ diff_test_helper <- function(x,
           expressionFamily <- negbinomial.size(size=1/disp_guess)
       }
     }
-  }else if (expressionFamily@vfamily %in% c("gaussianff", "uninormal")){
+  }else if (expressionFamily@vfamily %in% c("uninormal")){
     f_expression <- x
   }else if (expressionFamily@vfamily %in% c("binomialff")){
-    f_expression <- x/Size_Factor
+    f_expression <- x
     #f_expression[f_expression > 1] <- 1
   }else{
     f_expression <- log10(x)
@@ -138,6 +138,23 @@ differentialGeneTest <- function(cds,
                                  verbose=FALSE
                                  ){
   status <- NA
+  
+  if(class(cds)[1] != "CellDataSet") {
+    stop("Error cds is not of type 'CellDataSet'")
+  }
+  
+  all_vars <- c(all.vars(formula(fullModelFormulaStr)), all.vars(formula(reducedModelFormulaStr)))
+   
+  pd <- pData(cds)
+  
+  for(i in all_vars) {
+    x <- pd[, i]
+    if(any((c(Inf, NaN, NA) %in% x))){
+      stop("Error: Inf, NaN, or NA values were located in pData of cds in columns mentioned in model terms")
+    }
+  }
+  
+  
   if (relative_expr && cds@expressionFamily@vfamily %in% c("negbinomial", "negbinomial.size")){
     if (is.null(sizeFactors(cds)) || sum(is.na(sizeFactors(cds)))){
       stop("Error: to call this function with relative_expr==TRUE, you must first call estimateSizeFactors() on the CellDataSet.")
@@ -187,5 +204,5 @@ differentialGeneTest <- function(cds,
   row.names(diff_test_res) <- diff_test_res[, 1] #remove the first column and set the row names to the first column
   diff_test_res[, 1] <- NULL 
 
-  diff_test_res
+  diff_test_res[row.names(cds), ] # make sure gene name ordering in the DEG test result is the same as the CDS
 }

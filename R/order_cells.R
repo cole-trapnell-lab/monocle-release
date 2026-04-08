@@ -4,7 +4,7 @@ run_pca <- function(data, ...) {
 }
 
 # run_dpt <- function(data, branching = T, norm_method = 'log', verbose = F){
-#   data <- t(data) 
+#   data <- t(data)
 #   data <- data[!duplicated(data), ]
 #   dm <- DiffusionMap(as.matrix(data))
 #   return(dm@eigenvectors)
@@ -14,15 +14,15 @@ run_pca <- function(data, ...) {
 #     stop("destiny package needed for this function to work. Please install it.",
 #          call. = FALSE)
 #   }
-#   
+#
 #   if(verbose)
 #     message('root should be the id to the cell not the cell name ....')
-#   
+#
 #   data <- t(data)
 #   data <- data[!duplicated(data), ]
 #   dm <- DiffusionMap(as.matrix(data))
 #   dpt <- DPT(dm, branching = branching)
-# 
+#
 #  ts <- dm@transitions
 #  M <- destiny::accumulated_transitions(dm)
 #
@@ -33,7 +33,7 @@ run_pca <- function(data, ...) {
 #    root <- random_root(dm)[1]
 #  pt <- dpt[root, ]
 #  dp_res <- list(dm = dm, pt = pt, ts = ts, M = M, ev = dm@eigenvectors, branch = branch)
-# 
+#
 #   return(dm@eigenvectors)
 # }
 
@@ -44,6 +44,7 @@ run_pca <- function(data, ...) {
 # #' @param cds the CellDataSet upon which to perform this operation
 # #' @param verbose Whether to emit verbose output
 # #' @return an updated CellDataSet object which an
+#' @importFrom igraph graph.adjacency V graph.dfs get.all.shortest.paths neighbors
 scale_pseudotime <- function(cds, verbose = F) {
   Parent <- NA
   pd <- pData(cds)
@@ -135,7 +136,9 @@ get_next_node_id <- function()
 #' @param mst The minimum spanning tree, as an igraph object.
 #' @param use_weights Whether to use edge weights when finding the diameter path of the tree.
 #' @param root_node The name of the root node to use for starting the path finding.
-#' @import igraph
+#' @importFrom igraph V vertex degree get.diameter edge graph.neighborhood
+#' @importFrom igraph graph.empty get.edgelist get.all.shortest.paths
+#' @importFrom igraph subcomponent induced.subgraph ecount
 pq_helper<-function(mst, use_weights=TRUE, root_node=NULL)
 {
   new_subtree <- graph.empty()
@@ -277,7 +280,7 @@ pq_helper<-function(mst, use_weights=TRUE, root_node=NULL)
   return (list(root=root_node_id, subtree=new_subtree))
 }
 
-
+#' @importFrom igraph V degree V<- delete.vertices
 make_canonical <-function(pq_tree)
 {
   type <- NA
@@ -291,8 +294,8 @@ make_canonical <-function(pq_tree)
 
   for (p_node in single_child_p)
   {
-    child_of_p_node <- V(canonical_pq) [ suppressWarnings(nei(p_node, mode="out")) ]
-    parent_of_p_node <- V(canonical_pq) [ suppressWarnings(nei(p_node, mode="in")) ]
+    child_of_p_node <- V(canonical_pq) [ suppressWarnings(igraph::neighbors(p_node, mode="out")) ]
+    parent_of_p_node <- V(canonical_pq) [ suppressWarnings(igraph::neighbors(p_node, mode="in")) ]
 
     for (child_of_p in child_of_p_node)
     {
@@ -309,6 +312,7 @@ make_canonical <-function(pq_tree)
   return (canonical_pq)
 }
 
+#' @importFrom igraph V
 count_leaf_descendents <- function(pq_tree, curr_node, children_counts)
 {
 
@@ -320,7 +324,7 @@ count_leaf_descendents <- function(pq_tree, curr_node, children_counts)
     return(children_counts)
   } else {
     children_count = 0
-    for (child in V(pq_tree) [ suppressWarnings(nei(curr_node, mode="out")) ])
+    for (child in V(pq_tree) [ suppressWarnings(igraph::neighbors(cth@classificationTree,curr_node, mode="out")) ])
     {
       children_counts <- count_leaf_descendents(pq_tree, child, children_counts)
       if (V(pq_tree)[child]$type == "leaf")
@@ -370,6 +374,7 @@ order_p_node <- function(q_level_list, dist_matrix)
   return(opt_perm)
 }
 
+#' @importFrom igraph V vertex edge graph.empty get.shortest.paths E
 order_q_node <- function(q_level_list, dist_matrix)
 {
   new_subtree <- graph.empty()
@@ -450,7 +455,7 @@ order_q_node <- function(q_level_list, dist_matrix)
   return(list(ql=q_levels, wt=min(path_weights)))
 }
 
-
+#' @importFrom igraph V
 measure_diameter_path <- function(pq_tree, curr_node, path_lengths)
 {
 
@@ -462,7 +467,7 @@ measure_diameter_path <- function(pq_tree, curr_node, path_lengths)
   } else {
 
     children_count = 0
-    for (child in V(pq_tree) [ suppressWarnings(nei(curr_node, mode="out")) ])
+    for (child in V(pq_tree) [ suppressWarnings(igraph::neighbors(cth@classificationTree,curr_node, mode="out")) ])
     {
       children_counts <- count_leaf_descendents(pq_tree, child, children_counts)
       if (V(pq_tree)[child]$type == "leaf")
@@ -482,6 +487,7 @@ measure_diameter_path <- function(pq_tree, curr_node, path_lengths)
 }
 
 # Assign leaf nodes reachable in pq_tree from curr_node to assigned_state
+#' @importFrom igraph V
 assign_cell_lineage <- function(pq_tree, curr_node, assigned_state, node_states)
 {
 
@@ -493,7 +499,7 @@ assign_cell_lineage <- function(pq_tree, curr_node, assigned_state, node_states)
     node_states[V(pq_tree)[curr_node]$name] = assigned_state
     return(node_states)
   } else {
-    for (child in V(pq_tree) [ suppressWarnings(nei(curr_node, mode="out")) ])
+    for (child in V(pq_tree) [ suppressWarnings(igraph::neighbors(cth@classificationTree,curr_node, mode="out")) ])
     {
       node_states <- assign_cell_lineage(pq_tree, child, assigned_state, node_states)
     }
@@ -501,6 +507,7 @@ assign_cell_lineage <- function(pq_tree, curr_node, assigned_state, node_states)
   }
 }
 
+#' @importFrom igraph V
 extract_good_ordering <- function(pq_tree, curr_node, dist_matrix)
 {
 
@@ -512,7 +519,7 @@ extract_good_ordering <- function(pq_tree, curr_node, dist_matrix)
   }else if (V(pq_tree)[curr_node]$type == "P"){
     #print ("ordering P node")
     p_level <- list()
-    for (child in V(pq_tree) [ suppressWarnings(nei(curr_node, mode="out")) ])
+    for (child in V(pq_tree) [ suppressWarnings(igraph::neighbors(cth@classificationTree,curr_node, mode="out")) ])
     {
       p_level[[length(p_level)+1]] <- extract_good_ordering(pq_tree, child, dist_matrix)
     }
@@ -523,7 +530,7 @@ extract_good_ordering <- function(pq_tree, curr_node, dist_matrix)
   }else if(V(pq_tree)[curr_node]$type == "Q"){
     #print ("ordering Q node")
     q_level <- list()
-    for (child in V(pq_tree) [ suppressWarnings(nei(curr_node, mode="out")) ])
+    for (child in V(pq_tree) [ suppressWarnings(igraph::neighbors(cth@classificationTree,curr_node, mode="out")) ])
     {
       q_level[[length(q_level)+1]] <- extract_good_ordering(pq_tree, child, dist_matrix)
     }
@@ -544,9 +551,11 @@ extract_good_ordering <- function(pq_tree, curr_node, dist_matrix)
 #' @param dist_matrix A symmetric matrix containing pairwise distances between cells
 #' @param num_branches The number of outcomes allowed in the trajectory.
 #' @param reverse_main_path Whether to reverse the direction of the trajectory
-#' @importFrom plyr arrange
+#'
+#' @importFrom igraph V vertex edge graph.empty get.edgelist
 extract_good_branched_ordering <- function(orig_pq_tree, curr_node, dist_matrix, num_branches, reverse_main_path=FALSE)
 {
+  requireNamespace("plyr")
   nei <- NULL
   type <- NA
   pseudo_time <- NA
@@ -593,16 +602,16 @@ extract_good_branched_ordering <- function(orig_pq_tree, curr_node, dist_matrix,
     branch_id <- names(branch_node_counts)[i]
     #print (branch_id)
     branch_tree <- branch_tree + vertex(branch_id)
-    parents <- V(pq_tree)[suppressWarnings(nei(names(branch_node_counts)[i], mode="in"))]
+    parents <- V(pq_tree)[suppressWarnings(igraph::neighbors(names(branch_node_counts)[i], mode="in"))]
     if (length(parents) > 0 && parents$type == "P")
     {
-      p_node_parent <- V(pq_tree)[suppressWarnings(nei(names(branch_node_counts)[i], mode="in"))]
-      parent_branch_id <- V(pq_tree)[suppressWarnings(nei(p_node_parent, mode="in"))]$name
+      p_node_parent <- V(pq_tree)[suppressWarnings(igraph::neighbors(names(branch_node_counts)[i], mode="in"))]
+      parent_branch_id <- V(pq_tree)[suppressWarnings(igraph::neighbors(p_node_parent, mode="in"))]$name
       #print (parent_branch_id)
       #print (branch_id)
       branch_tree <- branch_tree + edge(parent_branch_id, branch_id)
     }
-    pq_tree[V(pq_tree) [ suppressWarnings(nei(names(branch_node_counts)[i], mode="in")) ], names(branch_node_counts)[i] ] <- FALSE
+    pq_tree[V(pq_tree) [ suppressWarnings(igraph::neighbors(names(branch_node_counts)[i], mode="in")) ], names(branch_node_counts)[i] ] <- FALSE
   }
 
   #branch_point_roots[[length(branch_point_roots) + 1]] <- curr_node
@@ -648,7 +657,7 @@ extract_good_branched_ordering <- function(orig_pq_tree, curr_node, dist_matrix,
       curr_branch_root_cell <- names(curr_branch_pseudotimes)[length(curr_branch_pseudotimes)]
     }
 
-    for (child in V(branch_tree) [ suppressWarnings(nei(curr_branch, mode="out")) ])
+    for (child in V(branch_tree) [ suppressWarnings(igraph::neighbors(curr_branch, mode="out")) ])
     {
       child_cell_ordering_subtree <- graph.empty()
 
@@ -721,7 +730,7 @@ extract_good_branched_ordering <- function(orig_pq_tree, curr_node, dist_matrix,
     cell_tree <- ordering_tree_res$subtree
     V(cell_tree)[curr_cell]$cell_state = curr_state
 
-    children <- V(cell_tree) [ suppressWarnings(nei(curr_cell, mode="out")) ]
+    children <- V(cell_tree) [ suppressWarnings(igraph::neighbors(curr_cell, mode="out")) ]
     ordering_tree_res$subtree <- cell_tree
 
     if (length(children) == 1){
@@ -744,11 +753,11 @@ extract_good_branched_ordering <- function(orig_pq_tree, curr_node, dist_matrix,
     cell_tree <- ordering_tree_res$subtree
     curr_cell_pseudotime <- last_pseudotime
     V(cell_tree)[curr_cell]$pseudotime = curr_cell_pseudotime
-    V(cell_tree)[curr_cell]$parent =  V(cell_tree)[ suppressWarnings(nei(curr_cell, mode="in")) ]$name
+    V(cell_tree)[curr_cell]$parent =  V(cell_tree)[ suppressWarnings(igraph::neighbors(curr_cell, mode="in")) ]$name
     #print (curr_cell_pseudotime)
 
     ordering_tree_res$subtree <- cell_tree
-    children <- V(cell_tree) [ suppressWarnings(nei(curr_cell, mode="out")) ]
+    children <- V(cell_tree) [ suppressWarnings(igraph::neighbors(curr_cell, mode="out")) ]
 
     for (child in children) {
       next_node <- V(cell_tree)[child]$name
@@ -803,8 +812,10 @@ weight_of_ordering <- function(ordering, dist_matrix)
   return(time_delta)
 }
 
-
-#' Sets the features (e.g. genes) to be used for ordering cells in pseudotime.
+#' Marks genes for clustering
+#' @description The function marks genes that will be used for clustering in subsequent calls to clusterCells.
+#' The list of selected genes can be altered at any time.
+#'
 #' @param cds the CellDataSet upon which to perform this operation
 #' @param ordering_genes a vector of feature ids (from the CellDataSet's featureData) used for ordering cells
 #' @return an updated CellDataSet object
@@ -883,6 +894,7 @@ ica_helper <- function(X, n.comp, alg.typ = c("parallel", "deflation"), fun = c(
   return(list(X = t(X), K = t(K), W = t(a), A = t(A), S = t(S), svs=svs))
 }
 
+#' @importFrom igraph V minimum.spanning.tree graph.adjacency degree get.diameter graph.dfs
 extract_ddrtree_ordering <- function(cds, root_cell, verbose=T)
 {
 
@@ -904,7 +916,7 @@ extract_ddrtree_ordering <- function(cds, root_cell, verbose=T)
 
   mst_traversal <- graph.dfs(dp_mst,
                              root=root_cell,
-                             neimode = "all",
+                             mode = "all",
                              unreachable=FALSE,
                              father=TRUE)
   mst_traversal$father <- as.numeric(mst_traversal$father)
@@ -945,6 +957,7 @@ extract_ddrtree_ordering <- function(cds, root_cell, verbose=T)
 }
 
 #' @importFrom stats dist
+#' @importFrom igraph graph.adjacency minimum.spanning.tree V
 select_root_cell <- function(cds, root_state=NULL, reverse=FALSE){
   if (is.null(root_state) == FALSE) {
     if (is.null(pData(cds)$State)){
@@ -965,6 +978,10 @@ select_root_cell <- function(cds, root_state=NULL, reverse=FALSE){
     tip_leaves <- names(which(degree(minSpanningTree(cds)) == 1))
     #root_cell_candidates <- root_cell_candidates[row.names(root_cell_candidates) %in% tip_leaves,]
     #sg <- make_ego_graph(dp_mst, nodes=row.names(root_cell_candidates))[[1]]
+
+    # if(length(intersect(tip_leaves, row.names(root_cell_candidates))) == 0){
+    #   stop(paste("Error: no valid root cells for State =", root_state))
+    # }
 
     diameter <- get.diameter(dp_mst)
 
@@ -1037,13 +1054,21 @@ select_root_cell <- function(cds, root_state=NULL, reverse=FALSE){
 #' You must already have called orderCells() once to use this argument.
 #' @param num_paths the number of end-point cell states to allow in the biological process.
 #' @param reverse whether to reverse the beginning and end points of the learned biological process.
+#'
 #' @importFrom stats dist
+#' @importFrom igraph graph.adjacency V as.undirected
+#'
 #' @return an updated CellDataSet object, in which phenoData contains values for State and Pseudotime for each cell
 #' @export
 orderCells <- function(cds,
                        root_state=NULL,
                        num_paths = NULL,
                        reverse=NULL){
+
+  if(class(cds)[1] != "CellDataSet") {
+    stop("Error cds is not of type 'CellDataSet'")
+  }
+
   if (is.null(cds@dim_reduce_type)){
     stop("Error: dimensionality not yet reduced. Please call reduceDimension() before calling this function.")
   }
@@ -1162,8 +1187,8 @@ orderCells <- function(cds,
 # Helper function to normalize the expression data prior to dimensionality
 # reduction
 normalize_expr_data <- function(cds,
-                                norm_method = c("vstExprs", "log", "none"),
-                                pseudo_expr = NULL,
+                                norm_method = c("log", "vstExprs", "none"),
+                                pseudo_expr = 1,
                                 relative_expr = TRUE){
   FM <- exprs(cds)
   use_for_ordering <- NULL
@@ -1207,9 +1232,12 @@ normalize_expr_data <- function(cds,
       }
     }else if (norm_method == "log") {
       # If we are using log, normalize by size factor before log-transforming
+
       if (relative_expr)
         FM <- Matrix::t(Matrix::t(FM)/sizeFactors(cds))
 
+      if(is.null(pseudo_expr))
+        pseudo_expr <- 1
       FM <- FM + pseudo_expr
       FM <- log2(FM)
     }else if (norm_method == "none"){
@@ -1235,7 +1263,7 @@ normalize_expr_data <- function(cds,
     }else{
       stop("Error: the only normalization methods supported with Tobit-distributed (e.g. FPKM/TPM) data are 'log' (recommended) or 'none'")
     }
-  }else if (cds@expressionFamily@vfamily == "gaussianff") {
+  }else if (cds@expressionFamily@vfamily == "uninormal") {
     if (norm_method == "none"){
       FM <- FM + pseudo_expr
     }else{
@@ -1249,7 +1277,7 @@ normalize_expr_data <- function(cds,
 
 #' Compute a projection of a CellDataSet object into a lower dimensional space
 #'
-#' Monocle aims to learn how cells transition through a biological program of
+#' @description Monocle aims to learn how cells transition through a biological program of
 #' gene expression changes in an experiment. Each cell can be viewed as a point
 #' in a high-dimensional space, where each dimension describes the expression of
 #' a different gene in the genome. Identifying the program of gene expression
@@ -1264,7 +1292,7 @@ normalize_expr_data <- function(cds,
 #' (e.g. batch ID or other technical factors) to "subtract" from the data so it
 #' doesn't contribute to the trajectory.
 #'
-#' You can choose two different reduction algorithms: Independent Component
+#' @details You can choose two different reduction algorithms: Independent Component
 #' Analysis (ICA) and Discriminative Dimensionality Reduction with Trees (DDRTree).
 #' The choice impacts numerous downstream analysis steps, including \code{\link{orderCells}}.
 #' Choosing ICA will execute the ordering procedure described in Trapnell and Cacchiarelli et al.,
@@ -1295,9 +1323,9 @@ normalize_expr_data <- function(cds,
 #' @param norm_method Determines how to transform expression values prior to reducing dimensionality
 #' @param residualModelFormulaStr A model formula specifying the effects to subtract from the data before clustering.
 #' @param pseudo_expr amount to increase expression values before dimensionality reduction
-#' @param relative_expr includeDescrip
-#' @param auto_param_selection includeDescrip
-#' @param scaling includeDescrip
+#' @param relative_expr When this argument is set to TRUE (default), we intend to convert the expression into a relative expression.
+#' @param auto_param_selection when this argument is set to TRUE (default), it will automatically calculate the proper value for the ncenter (number of centroids) parameters which will be passed into DDRTree call.
+#' @param scaling When this argument is set to TRUE (default), it will scale each gene before running trajectory reconstruction.
 #' @param verbose Whether to emit verbose output during dimensionality reduction
 #' @param ... additional arguments to pass to the dimensionality reduction function
 #' @return an updated CellDataSet object
@@ -1309,14 +1337,14 @@ normalize_expr_data <- function(cds,
 #' @import DDRTree
 #' @import Rtsne
 #' @importFrom stats dist prcomp
+#' @importFrom igraph graph.adjacency
 #' @export
-
 reduceDimension <- function(cds,
                             max_components=2,
                             reduction_method=c("DDRTree", "ICA", 'tSNE', "SimplePPT", 'L1-graph', 'SGL-tree'),
-                            norm_method = c("vstExprs", "log", "none"),
+                            norm_method = c("log", "vstExprs", "none"),
                             residualModelFormulaStr=NULL,
-                            pseudo_expr=NULL,
+                            pseudo_expr=1,
                             relative_expr=TRUE,
                             auto_param_selection = TRUE,
                             verbose=FALSE,
@@ -1324,7 +1352,7 @@ reduceDimension <- function(cds,
                             ...){
   extra_arguments <- list(...)
   set.seed(2016) #ensure results from RNG sensitive algorithms are the same on all calls
-  
+
   FM <- normalize_expr_data(cds, norm_method, pseudo_expr)
 
   #FM <- FM[unlist(sparseApply(FM, 1, sd, convert_to_dense=TRUE)) > 0, ]
@@ -1387,9 +1415,8 @@ reduceDimension <- function(cds,
       #FM <- FM[genes_to_keep,]
       #expression_means <- expression_means[genes_to_keep]
       #expression_vars <- expression_vars[genes_to_keep]
-      # Here✬s how to take the top PCA loading genes, but using
+      # Here is how to take the top PCA loading genes, but using
       # sparseMatrix operations the whole time, using irlba.
-
 
       if("num_dim" %in% names(extra_arguments)){ #when you pass pca_dim to the function, the number of dimension used for tSNE dimension reduction is used
         num_dim <- extra_arguments$num_dim #variance_explained
@@ -1397,11 +1424,12 @@ reduceDimension <- function(cds,
       else{
         num_dim <- 50
       }
-      
+
+      FM <- (FM)
       irlba_res <- prcomp_irlba(t(FM), n = min(num_dim, min(dim(FM)) - 1),
                                 center = TRUE, scale. = TRUE)
       irlba_pca_res <- irlba_res$x
-      
+
       # irlba_res <- irlba(FM,
       #                    nv=min(num_dim, min(dim(FM)) - 1),
       #                        nu=0,
@@ -1447,7 +1475,7 @@ reduceDimension <- function(cds,
 
       #set the important information from densityClust to certain part of the cds object:
       cds@auxClusteringData[["tSNE"]]$pca_components_used <- num_dim
-      cds@auxClusteringData[["tSNE"]]$reduced_dimension <- t(tsne_data)
+      cds@auxClusteringData[["tSNE"]]$reduced_dimension <- t(topDim_pca)
       #cds@auxClusteringData[["tSNE"]]$variance_explained <- prop_varex
 
       cds@dim_reduce_type <- "tSNE"
@@ -1550,7 +1578,7 @@ findNearestPointOnMST <- function(cds){
   cds
 }
 
-#' @import igraph
+#' @importFrom igraph graph.adjacency V
 #' @importFrom stats dist
 project2MST <- function(cds, Projection_Method){
   dp_mst <- minSpanningTree(cds)
@@ -1574,7 +1602,7 @@ project2MST <- function(cds, Projection_Method){
   else{
     P <- matrix(rep(0, length(Z)), nrow = nrow(Z)) #Y
     for(i in 1:length(closest_vertex)) {
-      neighbors <- names(V(dp_mst) [ suppressWarnings(nei(closest_vertex_names[i], mode="all")) ])
+      neighbors <- names(V(dp_mst)[ suppressWarnings(igraph::neighbors(dp_mst, closest_vertex_names[i], mode="all")) ])
       projection <- NULL
       distance <- NULL
       Z_i <- Z[, i]
@@ -1589,8 +1617,8 @@ project2MST <- function(cds, Projection_Method){
         projection <- rbind(projection, tmp)
         distance <- c(distance, dist(rbind(Z_i, tmp)))
       }
-      if(class(projection) != 'matrix')
-        projection <- as.matrix(projection)
+
+      projection <- as.matrix(projection)
       P[, i] <- projection[which(distance == min(distance))[1], ] #use only the first index to avoid assignment error
     }
   }
@@ -1623,7 +1651,7 @@ projPointOnLine <- function(point, line) {
   ap <- point - line[, 1]
   ab <- line[, 2] - line[, 1]
 
-  res <- line[, 1] + (ap %*% ab) / (ab %*% ab) * ab
+  res <- line[, 1] + c((ap %*% ab) / (ab %*% ab)) * ab
   return(res)
 }
 
@@ -1689,7 +1717,7 @@ project_point_to_line_segment <- function(p, df){
 # #' @param starting_cell the initial vertex for traversing on the graph
 # #' @param end_cells the terminal vertex for traversing on the graph
 # #' @return a list of shortest path from the initial cell and terminal cell, geodestic distance between initial cell and terminal cells and branch point passes through the shortest path
-# #' @import igraph
+#' @importFrom igraph shortest.paths shortest_paths degree
 traverseTree <- function(g, starting_cell, end_cells){
   distance <- shortest.paths(g, v=starting_cell, to=end_cells)
   branchPoints <- which(degree(g) == 3)
@@ -1704,7 +1732,6 @@ traverseTree <- function(g, starting_cell, end_cells){
 # #' @param starting_cell the initial vertex for traversing on the graph
 # #' @param end_cells the terminal vertex for traversing on the graph
 # #' @return a new cds containing only the cells traversed from the intial cell to the end cell
-# #' @import igraph
 traverseTreeCDS <- function(cds, starting_cell, end_cells){
   subset_cell <- c()
   dp_mst <- cds@minSpanningTree
@@ -1730,7 +1757,7 @@ traverseTreeCDS <- function(cds, starting_cell, end_cells){
 # #' @param cds a cell dataset after trajectory reconstruction
 # #' @param cells a vector contains all the cells you want to subset
 # #' @return a new cds containing only the cells from the cells argument
-# #' @import igraph
+#' @importFrom igraph graph.adjacency
 SubSet_cds <- function(cds, cells){
   cells <- unique(cells)
   if(ncol(reducedDimK(cds)) != ncol(cds))
@@ -1771,28 +1798,28 @@ SubSet_cds <- function(cds, cells){
 reverseEmbeddingCDS <- function(cds) {
   if(nrow(cds@reducedDimW) < 1)
     stop('You need to first apply reduceDimension function on your cds before the reverse embedding')
-  
+
   FM <- normalize_expr_data(cds, norm_method = 'log')
-  
+
   #FM <- FM[unlist(sparseApply(FM, 1, sd, convert_to_dense=TRUE)) > 0, ]
   xm <- Matrix::rowMeans(FM)
   xsd <- sqrt(Matrix::rowMeans((FM - xm)^2))
   FM <- FM[xsd > 0,]
-  
+
   reverse_embedding_data <- reducedDimW(cds) %*% reducedDimS(cds)
   row.names(reverse_embedding_data) <- row.names(FM)
-  
+
   cds_subset <- cds[row.names(FM), ]
-  
-  #make every value larger than 1: 
+
+  #make every value larger than 1:
   reverse_embedding_data <- t(apply(reverse_embedding_data, 1, function(x) x + abs(min(x))))
-  
-  #rescale to the original scale: 
-  raw_data <- as.matrix(exprs(cds)[row.names(FM), ]) 
+
+  #rescale to the original scale:
+  raw_data <- as.matrix(exprs(cds)[row.names(FM), ])
   reverse_embedding_data <- reverse_embedding_data * (apply(raw_data, 1, function(x) quantile(x, 0.99)) ) / apply(reverse_embedding_data, 1, max)
 
   Biobase::exprs(cds_subset) <- reverse_embedding_data
-  
+
   return(cds_subset)
 }
 
