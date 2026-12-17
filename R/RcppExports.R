@@ -5,3 +5,7 @@ jaccard_coeff <- function(R_idx, R_weight) {
     .Call('_monocle_jaccard_coeff', PACKAGE = 'monocle', R_idx, R_weight)
 }
 
+monocle2_emst_cpp <- function(coords) {
+    .Call('_monocle_monocle2_emst_cpp', PACKAGE = 'monocle', coords)
+}
+
